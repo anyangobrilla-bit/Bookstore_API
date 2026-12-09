@@ -2,8 +2,22 @@ openapi: 3.0.3
 
 info:
   title: Bookstore Management System API
-  description: RESTful API for integrating Inventory, Sales, and Delivery services.
-  version: 1.0.0
+  version: 2.0.0
+  description: |
+    RESTful API that integrates three bookstore subsystems:
+
+    * **Inventory System** - book details and stock levels
+    * **Sales System** - customer orders and payments
+    * **Delivery System** - delivery records and status
+
+    All data is exchanged as JSON. Every endpoint except `/api/v1/health`
+    needs an API key, sent as `X-API-Key: <key>` or `Authorization: Bearer <key>`.
+    The development key is `bookstore-secret-token-2026`.
+
+    **Simulated payments** (no real money moves):
+    * `mpesa` - needs `payment_details.phone_number`; `254700000000` is always declined.
+    * `credit_card` - needs `payment_details.card_token` starting with `tok_`; `tok_decline` is always declined.
+    * `cash_on_delivery` - no details; paid when the delivery is marked `DELIVERED`.
 
 servers:
   - url: http://127.0.0.1:5000
@@ -11,164 +25,316 @@ servers:
 
 security:
   - ApiKeyAuth: []
+  - BearerAuth: []
+
+tags:
+  - name: Inventory
+  - name: Sales
+  - name: Delivery
+  - name: System
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [System]
+      summary: Check that the API is running
+      security: []
+      responses:
+        "200":
+          description: API is up
+          content:
+            application/json:
+              example: { "status": "ok", "services": ["inventory", "sales", "delivery"] }
+
+  /api/v1/books:
+    get:
+      tags: [Inventory]
+      summary: List books in the Inventory System
+      parameters:
+        - { name: author, in: query, schema: { type: string }, description: "Part of the author's name (case-insensitive)", example: achebe }
+        - { name: genre, in: query, schema: { type: string }, example: Fiction }
+        - { name: in_stock, in: query, schema: { type: boolean }, description: "true = only books with stock above 0" }
+      responses:
+        "200":
+          description: Matching books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer, example: 1 }
+                  books: { type: array, items: { $ref: "#/components/schemas/Book" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/books/{isbn}:
+    get:
+      tags: [Inventory]
+      summary: Retrieve one book's details
+      parameters:
+        - name: isbn
+          in: path
+          required: true
+          schema: { type: string }
+          description: ISBN-13, with or without hyphens
+          example: 978-0132350884
+      responses:
+        "200":
+          description: Book found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No book with this ISBN
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { "error": { "code": "BOOK_NOT_FOUND", "message": "No book with ISBN 000-0000000000 in the Inventory System." } }
+
+  /api/v1/orders:
+    post:
+      tags: [Sales]
+      summary: Place an order and process payment
+      description: |
+        Checks the book in the Inventory System, reserves the stock, takes payment
+        through the Sales System and stores the order. If payment is declined, the
+        reserved stock is released and nothing is charged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderRequest" }
+            examples:
+              mpesa:
+                summary: Pay with M-Pesa
+                value: { "customer_id": "cust-001", "isbn": "978-0132350884", "quantity": 2, "payment_method": "mpesa", "payment_details": { "phone_number": "254712345678" } }
+              card:
+                summary: Pay by card token
+                value: { "customer_id": "cust-002", "isbn": "978-0201633610", "quantity": 1, "payment_method": "credit_card", "payment_details": { "card_token": "tok_visa" } }
+              cash:
+                summary: Cash on delivery
+                value: { "customer_id": "cust-003", "isbn": "978-0435905255", "quantity": 3, "payment_method": "cash_on_delivery" }
+      responses:
+        "201":
+          description: Order created and payment processed
+          headers:
+            Location: { schema: { type: string }, description: URL of the new order }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          description: Invalid request (missing fields, bad quantity or unsupported payment method)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { "error": { "code": "MISSING_FIELDS", "message": "Missing required fields.", "fields": ["quantity"] } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402":
+          description: Payment declined; reserved stock was released
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { "error": { "code": "PAYMENT_DECLINED", "message": "Card payment was declined by the issuing bank." } }
+        "404":
+          description: Book not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not enough stock
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { "error": { "code": "INSUFFICIENT_STOCK", "message": "Not enough copies in stock.", "requested": 1, "available": 0 } }
+
+  /api/v1/orders/{order_id}:
+    get:
+      tags: [Sales]
+      summary: Retrieve an order, with its delivery if one exists
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Order found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Order"
+                  - type: object
+                    properties:
+                      delivery:
+                        nullable: true
+                        allOf: [{ $ref: "#/components/schemas/Delivery" }]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Order not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/v1/deliveries/{order_id}:
+    put:
+      tags: [Delivery]
+      summary: Create or update the delivery for an order
+      description: |
+        The first call creates the delivery (201); later calls update it (200).
+        Status moves forward only: SCHEDULED, DISPATCHED, IN_TRANSIT, DELIVERED
+        (or FAILED). The order's status in the Sales System is updated to match,
+        and a cash-on-delivery order is marked PAID when it is DELIVERED.
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeliveryRequest" }
+            examples:
+              create:
+                summary: Schedule a delivery
+                value: { "shipping_address": "Kimathi Street, Nairobi", "courier_service": "G4S Courier", "estimated_delivery_date": "2026-12-15" }
+              dispatch:
+                summary: Mark as dispatched
+                value: { "shipping_address": "Kimathi Street, Nairobi", "courier_service": "G4S Courier", "estimated_delivery_date": "2026-12-15", "status": "DISPATCHED" }
+      responses:
+        "200":
+          description: Delivery updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Delivery" }
+        "201":
+          description: Delivery created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Delivery" }
+        "400":
+          description: Missing fields, bad date or invalid status change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { "error": { "code": "INVALID_DELIVERY_UPDATE", "message": "Status cannot move back from IN_TRANSIT to SCHEDULED." } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Order not found in the Sales System
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      tags: [Delivery]
+      summary: Retrieve the delivery for an order
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Delivery found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Delivery" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No delivery recorded for this order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
 components:
   securitySchemes:
-    ApiKeyAuth:
-      type: apiKey
-      in: header
-      name: X-API-Key
+    ApiKeyAuth: { type: apiKey, in: header, name: X-API-Key }
+    BearerAuth: { type: http, scheme: bearer }
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { "error": { "code": "UNAUTHORIZED", "message": "Invalid or missing API key. Send it in the X-API-Key header." } }
 
   schemas:
     Book:
       type: object
       properties:
-        isbn:
-          type: string
-          example: "978-0132350884"
-        title:
-          type: string
-          example: Clean Code
-        author:
-          type: string
-          example: Robert C. Martin
-        price:
-          type: number
-          example: 2500.00
-        currency:
-          type: string
-          example: KES
-        stock_level:
-          type: integer
-          example: 42
+        isbn: { type: string, example: 978-0132350884 }
+        title: { type: string, example: Clean Code }
+        author: { type: string, example: Robert C. Martin }
+        genre: { type: string, example: Software Engineering }
+        price: { type: number, example: 2500.00 }
+        currency: { type: string, example: KES }
+        stock_level: { type: integer, example: 42 }
+
+    OrderRequest:
+      type: object
+      required: [customer_id, isbn, quantity, payment_method]
+      properties:
+        customer_id: { type: string, example: cust-001 }
+        isbn: { type: string, example: 978-0132350884 }
+        quantity: { type: integer, minimum: 1, example: 2 }
+        payment_method: { type: string, enum: [mpesa, credit_card, cash_on_delivery] }
+        payment_details:
+          type: object
+          description: "mpesa: phone_number; credit_card: card_token; cash_on_delivery: none"
+          properties:
+            phone_number: { type: string, example: "254712345678" }
+            card_token: { type: string, example: tok_visa }
+
+    Payment:
+      type: object
+      properties:
+        method: { type: string, example: mpesa }
+        status: { type: string, enum: [PAID, PENDING_PAYMENT], example: PAID }
+        amount: { type: number, example: 5000.0 }
+        currency: { type: string, example: KES }
+        reference: { type: string, nullable: true, example: MPESA-3F9A2C71D0 }
+        processed_at: { type: string, format: date-time }
 
     Order:
       type: object
       properties:
-        customer_id:
-          type: string
-          example: CUST001
-        isbn:
-          type: string
-          example: "978-0132350884"
-        quantity:
-          type: integer
-          example: 2
-        payment_method:
-          type: string
-          example: M-Pesa
+        order_id: { type: string, format: uuid }
+        customer_id: { type: string, example: cust-001 }
+        isbn: { type: string, example: 978-0132350884 }
+        title: { type: string, example: Clean Code }
+        quantity: { type: integer, example: 2 }
+        unit_price: { type: number, example: 2500.0 }
+        total_amount: { type: number, example: 5000.0 }
+        currency: { type: string, example: KES }
+        status: { type: string, enum: [CONFIRMED, AWAITING_PAYMENT, SHIPPED, DELIVERED, DELIVERY_FAILED] }
+        payment: { $ref: "#/components/schemas/Payment" }
+        created_at: { type: string, format: date-time }
 
-    OrderResponse:
+    DeliveryRequest:
       type: object
+      required: [shipping_address, courier_service, estimated_delivery_date]
       properties:
-        order_id:
-          type: string
-          format: uuid
-        isbn:
-          type: string
-        quantity:
-          type: integer
-        payment_method:
-          type: string
-        status:
-          type: string
-          example: PAID
-        total_amount:
-          type: number
-          example: 5000.00
-        currency:
-          type: string
-          example: KES
-        timestamp:
-          type: string
-          format: date-time
+        shipping_address: { type: string, example: "Kimathi Street, Nairobi" }
+        courier_service: { type: string, example: G4S Courier }
+        estimated_delivery_date: { type: string, format: date, example: "2026-12-15" }
+        status: { type: string, enum: [SCHEDULED, DISPATCHED, IN_TRANSIT, DELIVERED, FAILED], default: SCHEDULED }
 
     Delivery:
       type: object
-      required:
-        - shipping_address
-        - courier_service
-        - estimated_delivery_date
       properties:
-        shipping_address:
-          type: string
-          example: Nairobi, Kenya
-        courier_service:
-          type: string
-          example: G4S
-        estimated_delivery_date:
-          type: string
-          example: "2026-11-03"
+        delivery_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        status: { type: string, example: SCHEDULED }
+        courier_service: { type: string, example: G4S Courier }
+        shipping_address: { type: string, example: "Kimathi Street, Nairobi" }
+        estimated_delivery_date: { type: string, format: date, example: "2026-12-15" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              status: { type: string }
+              at: { type: string, format: date-time }
 
-paths:
-  /api/v1/books/{isbn}:
-    get:
-      summary: Retrieve book details
-      description: Retrieves book information from the Inventory Service.
-      parameters:
-        - name: isbn
-          in: path
-          required: true
-          schema:
-            type: string
-          example: "9780132350884"
-      responses:
-        "200":
-          description: Book retrieved successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Book"
-        "401":
-          description: Missing or invalid API key
-        "404":
-          description: Book not found
-
-  /api/v1/orders:
-    post:
-      summary: Place a customer order
-      description: Checks inventory, reduces stock, and creates an order with simulated payment.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/Order"
-      responses:
-        "201":
-          description: Order created successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OrderResponse"
-        "400":
-          description: Invalid order or insufficient stock
-        "401":
-          description: Missing or invalid API key
-
-  /api/v1/deliveries/{order_id}:
-    put:
-      summary: Create a delivery record
-      description: Creates a delivery record for an existing order in the Sales Service.
-      parameters:
-        - name: order_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/Delivery"
-      responses:
-        "200":
-          description: Delivery record created successfully
-        "400":
-          description: Missing delivery configuration fields
-        "401":
-          description: Missing or invalid API key
-        "404":
-          description: Associated order not found
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: BOOK_NOT_FOUND }
+            message: { type: string }

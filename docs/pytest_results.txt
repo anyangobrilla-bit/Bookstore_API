@@ -1,0 +1,45 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/claude/bookstore_api
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 34 items
+
+tests/test_api.py::test_missing_api_key_is_rejected PASSED               [  2%]
+tests/test_api.py::test_wrong_api_key_is_rejected PASSED                 [  5%]
+tests/test_api.py::test_bearer_token_is_accepted PASSED                  [  8%]
+tests/test_api.py::test_health_needs_no_key PASSED                       [ 11%]
+tests/test_api.py::test_get_book_success PASSED                          [ 14%]
+tests/test_api.py::test_get_unknown_book_returns_404 PASSED              [ 17%]
+tests/test_api.py::test_list_books_with_filter PASSED                    [ 20%]
+tests/test_api.py::test_place_order_success_reduces_stock PASSED         [ 23%]
+tests/test_api.py::test_order_missing_fields PASSED                      [ 26%]
+tests/test_api.py::test_order_invalid_quantity PASSED                    [ 29%]
+tests/test_api.py::test_order_invalid_payment_method PASSED              [ 32%]
+tests/test_api.py::test_order_unknown_book PASSED                        [ 35%]
+tests/test_api.py::test_order_out_of_stock PASSED                        [ 38%]
+tests/test_api.py::test_declined_payment_restores_stock PASSED           [ 41%]
+tests/test_api.py::test_last_copies_cannot_be_sold_twice PASSED          [ 44%]
+tests/test_api.py::test_get_order PASSED                                 [ 47%]
+tests/test_api.py::test_create_then_update_delivery PASSED               [ 50%]
+tests/test_api.py::test_cash_on_delivery_paid_when_delivered PASSED      [ 52%]
+tests/test_api.py::test_delivery_for_unknown_order PASSED                [ 55%]
+tests/test_api.py::test_delivery_missing_fields_and_bad_date PASSED      [ 58%]
+tests/test_api.py::test_get_delivery PASSED                              [ 61%]
+tests/test_api.py::test_swagger_docs_served PASSED                       [ 64%]
+tests/test_services.py::test_get_book_ignores_hyphens PASSED             [ 67%]
+tests/test_services.py::test_get_book_returns_copy_not_live_record PASSED [ 70%]
+tests/test_services.py::test_reserve_and_release_stock PASSED            [ 73%]
+tests/test_services.py::test_list_books_filters PASSED                   [ 76%]
+tests/test_services.py::test_mpesa_payment_accepts_local_number_format PASSED [ 79%]
+tests/test_services.py::test_mpesa_test_number_is_declined PASSED        [ 82%]
+tests/test_services.py::test_card_payment_rules PASSED                   [ 85%]
+tests/test_services.py::test_cash_on_delivery_is_pending PASSED          [ 88%]
+tests/test_services.py::test_create_order_calculates_total PASSED        [ 91%]
+tests/test_services.py::test_delivery_create_then_update PASSED          [ 94%]
+tests/test_services.py::test_delivery_cannot_move_backwards_or_change_after_delivered PASSED [ 97%]
+tests/test_services.py::test_delivery_rejects_bad_date_and_status PASSED [100%]
+
+============================== 34 passed in 0.06s ==============================

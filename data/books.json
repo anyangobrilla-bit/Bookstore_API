@@ -1,0 +1,56 @@
+[
+  {
+    "isbn": "978-0132350884",
+    "title": "Clean Code",
+    "author": "Robert C. Martin",
+    "genre": "Software Engineering",
+    "price": 2500.00,
+    "currency": "KES",
+    "stock_level": 42
+  },
+  {
+    "isbn": "978-0201633610",
+    "title": "Design Patterns",
+    "author": "Erich Gamma, Richard Helm, Ralph Johnson, John Vlissides",
+    "genre": "Software Engineering",
+    "price": 3800.00,
+    "currency": "KES",
+    "stock_level": 15
+  },
+  {
+    "isbn": "978-0321125217",
+    "title": "Domain-Driven Design",
+    "author": "Eric Evans",
+    "genre": "Software Engineering",
+    "price": 4200.00,
+    "currency": "KES",
+    "stock_level": 8
+  },
+  {
+    "isbn": "978-0435905255",
+    "title": "Things Fall Apart",
+    "author": "Chinua Achebe",
+    "genre": "Fiction",
+    "price": 1200.00,
+    "currency": "KES",
+    "stock_level": 60
+  },
+  {
+    "isbn": "978-0143106692",
+    "title": "Weep Not, Child",
+    "author": "Ngugi wa Thiong'o",
+    "genre": "Fiction",
+    "price": 1100.00,
+    "currency": "KES",
+    "stock_level": 3
+  },
+  {
+    "isbn": "978-1449373320",
+    "title": "Designing Data-Intensive Applications",
+    "author": "Martin Kleppmann",
+    "genre": "Software Engineering",
+    "price": 5500.00,
+    "currency": "KES",
+    "stock_level": 0
+  }
+]

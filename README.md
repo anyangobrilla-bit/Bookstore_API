@@ -1,162 +1,135 @@
 # Bookstore Management System API
 
-## 1. Project Overview
+A RESTful API, built with Python and Flask, that integrates three bookstore subsystems through one interface:
 
-The Bookstore Management System API is a RESTful web service developed using Python and Flask. It demonstrates how different business subsystems can communicate and exchange data through a centralized API.
+| Subsystem | Mock service | What it does |
+| --- | --- | --- |
+| Inventory System | `services/inventory.py` | Book details and stock levels, loaded from `data/books.json` |
+| Sales System | `services/sales.py` | Orders and simulated payments (M-Pesa, card, cash on delivery) |
+| Delivery System | `services/delivery.py` | Delivery records with a forward-only status flow |
 
-The project integrates three mock services:
+Each mock service keeps its own in-memory store. Only the API in `main.py` talks to all three, which is the integration point.
 
-- **Inventory Service:** Manages book information, prices and stock levels.
-- **Sales Service:** Processes customer orders, validates stock availability and simulates payments.
-- **Delivery Service:** Creates delivery records and manages courier and shipping information.
+All data is exchanged as JSON, and every endpoint except the health check needs an API key.
 
-The API uses JSON for data exchange and API key authentication to protect its endpoints.
+## Endpoints
 
-## 2. Technologies and Tools
+| Method | Endpoint | Subsystem | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/health` | - | Check the API is running (no key needed) |
+| GET | `/api/v1/books` | Inventory | List books; filter with `author`, `genre`, `in_stock=true` |
+| GET | `/api/v1/books/{isbn}` | Inventory | Retrieve one book's details and stock |
+| POST | `/api/v1/orders` | Sales (+ Inventory) | Place an order: check stock, reserve it, process payment |
+| GET | `/api/v1/orders/{order_id}` | Sales (+ Delivery) | Retrieve an order with its delivery |
+| PUT | `/api/v1/deliveries/{order_id}` | Delivery (+ Sales) | Create or update the delivery for an order |
+| GET | `/api/v1/deliveries/{order_id}` | Delivery | Retrieve a delivery |
+| GET | `/docs` | - | Interactive Swagger UI |
 
-- **Python:** Main programming language.
-- **Flask:** Backend web framework.
-- **Flask-CORS:** Enables cross-origin requests.
-- **Pytest:** Automated testing framework.
-- **Swagger Editor / OpenAPI 3.0:** API documentation and testing.
-- **JSON:** Data exchange format.
-- **Git and GitHub:** Version control and project hosting.
+Full request and response formats are in [`openapi.yaml`](openapi.yaml) (OpenAPI 3.0.3).
 
-## 3. Features and Architecture
+## Authentication
 
-### 3.1 Inventory Service
-
-- Retrieves book details using an ISBN.
-- Checks available stock.
-- Updates stock levels when orders are placed.
-
-### 3.2 Sales Service
-
-- Accepts customer orders.
-- Validates order information and stock availability.
-- Calculates order totals.
-- Simulates payment processing.
-- Generates unique order IDs.
-
-### 3.3 Delivery Service
-
-- Associates delivery records with existing orders.
-- Stores shipping addresses and courier information.
-- Generates unique delivery IDs.
-- Assigns a dispatch status.
-
-### 3.4 Security and Validation
-
-- API key authentication through the `X-API-Key` request header.
-- Validation of required request fields.
-- Positive whole-number validation for order quantities.
-- Appropriate HTTP response codes for successful and unsuccessful requests.
-
-## 4. API Endpoints
-
-The system provides the following RESTful endpoints:
-
-| HTTP Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/v1/books/{isbn}` | Retrieves book information. |
-| POST | `/api/v1/orders` | Creates a customer order. |
-| PUT | `/api/v1/deliveries/{order_id}` | Creates a delivery record for an existing order. |
-
-## 5. Authentication
-
-All API endpoints require an API key supplied through the request header:
+Send the key in either header:
 
 ```http
-X-API-Key: your-api-key
+X-API-Key: bookstore-secret-token-2026
+Authorization: Bearer bookstore-secret-token-2026
 ```
 
-For this demonstration, the application uses a development API key configured in `main.py`.
+The key is read from the `BOOKSTORE_API_KEY` environment variable; the value above is the development default. A missing or wrong key returns `401`.
 
-## 6. Installation and Setup
+## How an order flows through the subsystems
 
-### 6.1 Prerequisites
+1. The API checks the book in the **Inventory System** (`404` if unknown).
+2. It reserves the stock (`409` if there are not enough copies). Reserving first stops two customers buying the same last copy.
+3. The **Sales System** processes the payment. If the payment is declined, the reserved stock is released and the API returns `402`.
+4. The order is stored and returned with `201` and a `Location` header.
+5. `PUT /api/v1/deliveries/{order_id}` creates the delivery in the **Delivery System**. Status changes (`DISPATCHED`, `DELIVERED`, ...) are copied back to the order, and a cash-on-delivery order is marked paid when it is delivered.
 
-Before running the application, ensure you have:
+### Simulated payments
 
-- Python 3 installed.
-- Visual Studio Code or another Python editor.
-- Git installed for version control.
+| `payment_method` | `payment_details` | Always declined (for testing) |
+| --- | --- | --- |
+| `mpesa` | `{"phone_number": "254712345678"}` | `254700000000` |
+| `credit_card` | `{"card_token": "tok_visa"}` | `tok_decline` |
+| `cash_on_delivery` | none | - |
 
-### 6.2 Clone the Repository
+## Usage examples (cURL)
+
+```bash
+KEY=bookstore-secret-token-2026
+
+# Retrieve book details
+curl -H "X-API-Key: $KEY" http://127.0.0.1:5000/api/v1/books/978-0132350884
+
+# List books in stock by an author
+curl -H "X-API-Key: $KEY" "http://127.0.0.1:5000/api/v1/books?author=achebe&in_stock=true"
+
+# Place an order and pay with M-Pesa
+curl -X POST http://127.0.0.1:5000/api/v1/orders \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"customer_id":"cust-001","isbn":"978-0132350884","quantity":2,
+       "payment_method":"mpesa","payment_details":{"phone_number":"254712345678"}}'
+
+# Create the delivery (use the order_id from the previous response)
+curl -X PUT http://127.0.0.1:5000/api/v1/deliveries/<order_id> \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"shipping_address":"Kimathi Street, Nairobi","courier_service":"G4S Courier",
+       "estimated_delivery_date":"2026-12-15"}'
+
+# Mark it dispatched
+curl -X PUT http://127.0.0.1:5000/api/v1/deliveries/<order_id> \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"shipping_address":"Kimathi Street, Nairobi","courier_service":"G4S Courier",
+       "estimated_delivery_date":"2026-12-15","status":"DISPATCHED"}'
+
+# Check the order and its delivery
+curl -H "X-API-Key: $KEY" http://127.0.0.1:5000/api/v1/orders/<order_id>
+```
+
+Errors always have the same shape:
+
+```json
+{ "error": { "code": "INSUFFICIENT_STOCK", "message": "Not enough copies in stock.", "requested": 1, "available": 0 } }
+```
+
+## Setup
 
 ```bash
 git clone https://github.com/anyangobrilla-bit/Bookstore_API.git
 cd Bookstore_API
-```
-
-### 6.3 Create and Activate a Virtual Environment
-
-On Windows PowerShell:
-
-```powershell
 python -m venv venv
-venv\Scripts\Activate.ps1
-```
-
-### 6.4 Install Dependencies
-
-```bash
+venv\Scripts\Activate.ps1          # Windows PowerShell  (macOS/Linux: source venv/bin/activate)
 pip install -r requirements.txt
+python main.py                     # http://127.0.0.1:5000  -  docs at http://127.0.0.1:5000/docs
 ```
 
-### 6.5 Run the Application
+## Testing
 
-```bash
-python main.py
+| Method | How to run | Result |
+| --- | --- | --- |
+| Unit and endpoint tests (pytest) | `python -m pytest` | 34 passed ([docs/pytest_results.txt](docs/pytest_results.txt)) |
+| cURL tests against the running server | `bash scripts/curl_tests.sh` | 14 of 14 passed ([docs/curl_results.md](docs/curl_results.md)) |
+| Postman | Import `docs/Bookstore_API.postman_collection.json`, start the API, run the collection | 11 requests with built-in checks |
+| Swagger UI | Open `http://127.0.0.1:5000/docs`, click **Authorize**, enter the key, use **Try it out** | - |
+
+The pytest suite has 12 unit tests for the mock services (stock reservation, payment rules, delivery status flow) and 22 endpoint tests (authentication, validation, out-of-stock, declined payments releasing stock, delivery updates and order status).
+
+## Project structure
+
+```
+main.py                  Flask app: routes, authentication, error handling
+services/
+  inventory.py           Mock Inventory System
+  sales.py               Mock Sales System and payment simulation
+  delivery.py            Mock Delivery System
+data/books.json          Seed data for the Inventory System
+openapi.yaml             OpenAPI 3.0.3 specification (served at /docs)
+tests/                   pytest unit and endpoint tests
+scripts/curl_tests.sh    cURL test script
+docs/                    Test results and Postman collection
 ```
 
-The API will be available at:
+## Limitations
 
-`http://127.0.0.1:5000`
-
-## 7. API Testing
-
-The API was tested using Swagger Editor and automated tests with Pytest.
-
-To execute the automated test suite, run:
-
-```bash
-python -m pytest -v
-```
-
-The test suite covers:
-
-1. Successful retrieval of book information.
-2. Unauthorized access rejection.
-3. Successful customer order creation.
-4. Successful delivery record creation.
-
-**Test results: 4 tests passed.**
-
-All three API endpoints were also tested successfully using Swagger Editor.
-
-## 8. API Documentation
-
-The API is documented using OpenAPI 3.0 in the `openapi.yaml` file.
-
-The documentation can be viewed and used for interactive testing through [Swagger Editor](https://editor.swagger.io/).
-
-Import the `openapi.yaml` file into Swagger Editor to explore the available endpoints, request formats and response codes.
-
-## 9. Limitations and Future Improvements
-
-The current implementation uses mock services and in-memory data storage. Therefore, records are not permanently retained when the application restarts.
-
-Payment processing is simulated and does not connect to an actual payment provider.
-
-Future improvements could include:
-
-- Integration with a permanent database such as PostgreSQL.
-- Real payment gateway integration, such as M-Pesa.
-- Deployment to a production server.
-- Improved authentication using secure token management.
-- Integration with actual inventory and delivery systems.
-
-## 10. Conclusion
-
-The project demonstrates how RESTful APIs can facilitate communication and data exchange between independent business subsystems. It provides a practical example of service integration through standardized HTTP methods, JSON data exchange, authentication and API documentation.
+Data is held in memory and resets when the server restarts, payments are simulated, and there is a single shared API key. A production version would use a database per subsystem, a real payment provider such as M-Pesa Daraja, per-client keys or OAuth 2.0, and HTTPS.
