@@ -1,7 +1,7 @@
 ============================= test session starts ==============================
 platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python3
 cachedir: .pytest_cache
-rootdir: /home/claude/bookstore_api
+rootdir: bookstore_api
 configfile: pytest.ini
 testpaths: tests
 plugins: anyio-4.15.1, platformdirs-4.13.5
